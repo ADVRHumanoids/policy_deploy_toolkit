@@ -84,6 +84,10 @@ def _profile_call(profile, name, function, *args, **kwargs):
     return profile.call(name, function, *args, **kwargs)
 
 
+# Height scan ray order (see MjOnnxBridge._height_scan); was x-outer ('ij') before this was set.
+HEIGHT_SCAN_ORDERING = 'xy'
+
+
 class MjOnnxBridge:
     """Connect scalar joint actuators and a site IMU to the policy bindings.
 
@@ -380,10 +384,12 @@ class MjOnnxBridge:
         rotation = self.data.xmat[self.base_id].reshape(3, 3)
         yaw = np.arctan2(rotation[1, 0], rotation[0, 0])
         c, s = np.cos(yaw), np.sin(yaw)
+        # Ray order matches Isaac Lab's GridPatternCfg(ordering='xy'), its default: x varies fastest,
+        # y is the outer index. scan_shape is (nx, ny).
         x, y = np.meshgrid(
             (np.arange(self.scan_shape[0]) - (self.scan_shape[0] - 1) / 2) * self.scan_spacing[0],
             (np.arange(self.scan_shape[1]) - (self.scan_shape[1] - 1) / 2) * self.scan_spacing[1],
-            indexing='ij')
+            indexing='xy')
         heights = []
         geom_id = np.empty(1, dtype=np.int32)
         for dx, dy in zip(x.flat, y.flat):
