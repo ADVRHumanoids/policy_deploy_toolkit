@@ -84,10 +84,6 @@ def _profile_call(profile, name, function, *args, **kwargs):
     return profile.call(name, function, *args, **kwargs)
 
 
-# Height scan ray order (see MjOnnxBridge._height_scan); was x-outer ('ij') before this was set.
-HEIGHT_SCAN_ORDERING = 'xy'
-
-
 class MjOnnxBridge:
     """Connect scalar joint actuators and a site IMU to the policy bindings.
 
@@ -196,10 +192,6 @@ class MjOnnxBridge:
         self.scan_spacing = tuple(height_scan_spacing)
         self.scan_enabled = bool(scans)
         if self.scan_enabled:
-            if (len(self.scan_shape) != 2 or any(n <= 0 or int(n) != n for n in self.scan_shape)
-                    or len(self.scan_spacing) != 2 or not np.isfinite(self.scan_spacing).all()
-                    or any(s <= 0 for s in self.scan_spacing)):
-                raise ValueError('Height scan shape and spacing must contain two positive values')
             if any(spec.size != np.prod(self.scan_shape) for spec in scans):
                 raise ValueError('Height scan shape must match the policy sensor size')
             # Reserve geom group 5 for the robot so rays exclude its entire subtree.
@@ -207,6 +199,10 @@ class MjOnnxBridge:
             if np.any((model.geom_group == 5) & ~robot_geoms):
                 raise ValueError('Height scanning reserves geom group 5 for the robot')
             model.geom_group[robot_geoms] = 5
+            from xbot2_py_mujoco.terrain_scan import TerrainScanner
+            # xbot2_mujoco's scanner already emits rays in Isaac Lab's order (x fastest).
+            self.scanner = TerrainScanner(model, model.body(self.base_id).name, shape=self.scan_shape,
+                                          spacing=self.scan_spacing, excluded_geom_groups=(5,))
 
         self._state_spec = mujoco.mjtState.mjSTATE_INTEGRATION
         self._initial_state = np.empty(mujoco.mj_stateSize(model, self._state_spec))
@@ -380,27 +376,11 @@ class MjOnnxBridge:
         return self._pose_in_base(self.data.xpos[body], self.data.xmat[body])
 
     def _height_scan(self):
-        center = self.data.xpos[self.base_id]
-        rotation = self.data.xmat[self.base_id].reshape(3, 3)
-        yaw = np.arctan2(rotation[1, 0], rotation[0, 0])
-        c, s = np.cos(yaw), np.sin(yaw)
-        # Ray order matches Isaac Lab's GridPatternCfg(ordering='xy'), its default: x varies fastest,
-        # y is the outer index. scan_shape is (nx, ny).
-        x, y = np.meshgrid(
-            (np.arange(self.scan_shape[0]) - (self.scan_shape[0] - 1) / 2) * self.scan_spacing[0],
-            (np.arange(self.scan_shape[1]) - (self.scan_shape[1] - 1) / 2) * self.scan_spacing[1],
-            indexing='xy')
-        heights = []
-        geom_id = np.empty(1, dtype=np.int32)
-        for dx, dy in zip(x.flat, y.flat):
-            origin = center + [c * dx - s * dy, s * dx + c * dy, 2.0]
-            distance = mujoco.mj_ray(self.model, self.data, origin, np.array([0., 0., -1.]),
-                                     np.array([1, 1, 1, 1, 1, 0], dtype=np.uint8), 1, -1, geom_id)
-            if distance < 0:
-                raise RuntimeError('Height scan ray missed terrain')
-            # Leveled point z relative to the base, as expected by the runtime.
-            heights.append(2.0 - distance)
-        return np.asarray(heights)
+        scan = self.scanner.scan(self.data)
+        if not scan.valid.all():
+            raise RuntimeError('Height scan ray missed terrain')
+        # Leveled point z relative to the base, as expected by the runtime.
+        return (scan.heights - scan.center[2]).ravel()
 
     def evaluate(self):
         """Sense and evaluate once, then hold the result for one control period."""
