@@ -381,6 +381,35 @@ Start the robot or simulator that provides the XBot2 interface and `xbotcore/` p
 ros2 launch policy_deploy_toolkit run_example.launch.xml  # [enable_joy:=true] [example:=kyon_full_locomotion_rough] (defaults to kyon_full_locomotion_flat)
 ```
 
+To deploy a remote policy archive, pass `policy_source`:
+
+```bash
+POLICY_URL='https://github.com/ADVRHumanoids/kyon-policies/releases/download/al-policies-wheeled/wl_student_gru512_v4_seed2_avg1300_1700.tar.gz'
+ros2 launch policy_deploy_toolkit run_example.launch.xml policy_source:="$POLICY_URL"
+```
+
+The simulator accepts the same source through `--policy "$POLICY_URL"`. Sources
+can also be local ONNX files, bundle directories, tar archives (including
+`.tar.gz`), or ZIP archives. A bundle must contain one ONNX policy beside
+`deploy_metadata.yaml`; a nested release directory is supported. If several ONNX
+files share that directory, `policy.onnx` is selected. Explicit `--metadata`
+(simulator) or `policy_metadata:=/path/to/metadata.yaml` (launch) overrides the
+bundled metadata. Observation-group overrides continue to work as usual.
+
+Remote archives are downloaded once per complete URL and extracted into
+`${XDG_CACHE_HOME:-~/.cache}/policy_deploy_toolkit/policies`. Set
+`POLICY_DEPLOY_CACHE_DIR` to use another cache directory. Cache hits work offline
+and do not check for server updates; remove the corresponding cache directory
+to download a replaced release again. Failed downloads/extractions are not
+published as cache entries. Local archives are also cached and refreshed when
+their size or modification time changes.
+
+The native executable accepts `deploy_policy_node <policy_source> [metadata]`.
+The C++/Python `OnnxPolicy` constructor accepts a source as its first argument;
+pass an empty metadata path to discover the bundled metadata. Source resolution
+requires `python3` on `PATH` and uses only its standard library. Python callers
+can also use `model_path, metadata_path = pdt.resolve_policy_source(POLICY_URL)`.
+
 The executable runs a control loop, feeds the policy from the current robot state, and sends the resulting command back through `RobotInterface`.
 Commands are received through the `/policy_deploy_node/commands/<command-name>` topic. 
 

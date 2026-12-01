@@ -299,8 +299,9 @@ int main(int argc, char *argv[]) {
 
     rclcpp::init(argc, argv);
 
-    if(argc < 3) {
-        std::cerr << "Usage: " << argv[0] << " <model_path> <model_metadata_path>" << std::endl;
+    const auto args = rclcpp::remove_ros_arguments(argc, argv);
+    if(args.size() < 2 || args.size() > 3) {
+        std::cerr << "Usage: " << argv[0] << " <policy_source> [model_metadata_path]" << std::endl;
         rclcpp::shutdown();
         return 1;
     }
@@ -308,7 +309,7 @@ int main(int argc, char *argv[]) {
     try
     {
         auto node = std::make_shared<PolicyDeployNode>();
-        node->init(argv[1], argv[2]);
+        node->init(args[1], args.size() > 2 ? args[2] : "");
         rclcpp::spin(node);
     }
     catch(const std::exception& e)

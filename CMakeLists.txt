@@ -12,15 +12,24 @@ find_package(Eigen3 REQUIRED)
 find_package(onnxruntime REQUIRED)
 find_package(yaml-cpp REQUIRED)
 
+# Share the standard-library source resolver with the native runtime without
+# requiring an installed Python package or optional bindings.
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+    "${CMAKE_CURRENT_SOURCE_DIR}/python/policy_deploy_toolkit/policy_source.py")
+file(READ "python/policy_deploy_toolkit/policy_source.py" POLICY_SOURCE_SCRIPT)
+configure_file(src/policy_source_script.h.in generated/policy_source_script.h @ONLY)
+
 # library
 add_library(policy_deploy_toolkit STATIC
     src/deploy_onnx.cpp
+    src/policy_source.cpp
     src/obs_term.cpp
     src/action_term.cpp
     src/command_term.cpp
 )
 
 target_include_directories(policy_deploy_toolkit
+    PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/generated
     PUBLIC
     ${CMAKE_CURRENT_SOURCE_DIR}/src
 )
@@ -45,7 +54,7 @@ if(BUILD_PYTHON_BINDINGS)
         INSTALL_RPATH_USE_LINK_PATH TRUE
     )
 
-    foreach(module __init__ simulate rollout_actions)
+    foreach(module __init__ simulate rollout_actions policy_source)
         configure_file("python/policy_deploy_toolkit/${module}.py"
             "python/policy_deploy_toolkit/${module}.py" COPYONLY)
     endforeach()
@@ -74,6 +83,14 @@ endif()
 include(CTest)
 
 if(BUILD_TESTING)
+    find_package(Python3 REQUIRED COMPONENTS Interpreter)
+    add_executable(policy_source_probe test/policy_source_probe.cpp)
+    target_link_libraries(policy_source_probe PRIVATE policy_deploy_toolkit)
+    add_test(NAME policy_source_test
+        COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/test/policy_source_test.py"
+            "${CMAKE_CURRENT_SOURCE_DIR}" "$<TARGET_FILE:policy_source_probe>"
+    )
+    set_tests_properties(policy_source_test PROPERTIES TIMEOUT 60)
     if(BUILD_PYTHON_BINDINGS)
         add_test(NAME python_bindings_test
             COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/test/python_bindings_test.py"

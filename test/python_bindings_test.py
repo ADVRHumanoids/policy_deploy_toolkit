@@ -1,7 +1,10 @@
 """Exercise NumPy conversion, callbacks, and inference with a bundled policy."""
 from pathlib import Path
+import os
 import sys
+import tarfile
 import tempfile
+from unittest.mock import patch
 
 import numpy as np
 
@@ -120,3 +123,16 @@ with tempfile.TemporaryDirectory() as directory:
             raise AssertionError(f"Invalid observation selection accepted: {selection}")
         # An explicit override bypasses the actor defaults, even if malformed.
         np.testing.assert_allclose(observe(invalid_metadata, "policy"), baseline)
+
+    # Native OnnxPolicy resolves archives/directories itself, including metadata
+    # discovery, before opening the ONNX session.
+    archive_path = Path(directory) / 'policy bundle.tar.gz'
+    with tarfile.open(archive_path, 'w:gz') as archive:
+        archive.add(example / 'policy.onnx', arcname='nested/policy.onnx')
+        archive.add(metadata, arcname='nested/deploy_metadata.yaml')
+    with patch.dict(os.environ, POLICY_DEPLOY_CACHE_DIR=str(Path(directory) / 'cache')):
+        for policy_source in (example, archive_path):
+            selected = pdt.OnnxPolicy(str(policy_source), '', '', robot)
+            result = pdt.Outputs(info.action_size, n)
+            assert selected.run(inputs, result)
+            np.testing.assert_allclose(result.raw_observation, baseline)

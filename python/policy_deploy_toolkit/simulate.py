@@ -10,6 +10,7 @@ import mujoco
 import numpy as np
 
 from . import HeightScanSpec, Inputs, OnnxPolicy, Outputs, RobotInfo
+from .policy_source import resolve_policy_source
 
 
 class _Profile:
@@ -91,7 +92,7 @@ class MjOnnxBridge:
     policy period and holds native actuator targets between evaluations.
     """
 
-    def __init__(self, model, data, policy_path, metadata_path, *, base_body='base_link',
+    def __init__(self, model, data, policy_path, metadata_path=None, *, base_body='base_link',
                  imu_site='imu_link', obs_group='', joint_velocity_limit=np.inf,
                  commands=None, height_scan_shape=(17, 11),
                  height_scan_spacing=(0.1, 0.1)):
@@ -160,6 +161,7 @@ class MjOnnxBridge:
         robot.body_pose_in_base = self.body_pose_in_base
         robot.base_T_imu = self._pose_in_base(
             self.data.site_xpos[self.imu_id], self.data.site_xmat[self.imu_id])
+        policy_path, metadata_path = resolve_policy_source(policy_path, metadata_path)
         self._policy_args = (str(policy_path), str(metadata_path), obs_group, robot)
         self.policy = OnnxPolicy(*self._policy_args)
         self.info = self.policy.policyInfo()
@@ -431,7 +433,7 @@ class MujocoPolicyRunner:
     MjData and steps physics; the bridge reads and commands that shared state.
     """
 
-    def __init__(self, model, policy_path, metadata_path, *, remote_control_endpoint=None, **kwargs):
+    def __init__(self, model, policy_path, metadata_path=None, *, remote_control_endpoint=None, **kwargs):
         from xbot2_py_mujoco.simulator_wrapper import SimulatorWrapper
 
         self.simulator = SimulatorWrapper(
@@ -575,7 +577,7 @@ def _video_recorder(runner, path, fps, size, track_body_id, duration, camera_dis
 def add_arguments(parser):
     """Add all simulator options to an existing ArgumentParser and return it."""
     parser.add_argument('--mjcf', required=True, type=Path, help='Compiled robot/scene MJCF XML')
-    parser.add_argument('--policy', required=True, type=Path, help='ONNX policy file')
+    parser.add_argument('--policy', required=True, help='ONNX file, bundle directory, archive, or HTTP(S) archive URL')
     parser.add_argument('--metadata', type=Path, help='Defaults to deploy_metadata.yaml beside the policy')
     parser.add_argument('--spawn-file', type=Path,
                         help='Named terrain spawn map (default: spawn_locations.yaml beside the MJCF)')
@@ -644,7 +646,7 @@ class Simulation:
         def create_runner():
             return MujocoPolicyRunner(
                 mujoco.MjModel.from_xml_path(str(args.mjcf.resolve())), args.policy,
-                args.metadata or args.policy.with_name('deploy_metadata.yaml'),
+                args.metadata,
                 base_body=args.base_body, imu_site=args.imu_site, obs_group=args.obs_group,
                 joint_velocity_limit=args.joint_velocity_limit, commands=commands,
                 remote_control_endpoint=args.remote_control_endpoint,

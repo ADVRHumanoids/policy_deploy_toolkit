@@ -23,6 +23,8 @@ class OnnxPolicy {
 
 public:
 
+// model_path accepts a local ONNX file, bundle directory, archive, or HTTP(S)
+// archive URL. Empty model_metadata_path uses the bundle's deploy_metadata.yaml.
 OnnxPolicy(std::string model_path,
            std::string model_metadata_path,
            std::string obs_group_override,

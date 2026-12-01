@@ -1,6 +1,7 @@
 #include "deploy_onnx.h"
 #include "actuator_gains.h"
 #include "observation_groups.h"
+#include "policy_source.h"
 
 #include <algorithm>
 #include <cmath>
@@ -32,6 +33,9 @@ OnnxPolicy::OnnxPolicy(std::string model_path,
       // Reused CPU memory info tells ORT that our std::vector buffers are host tensors.
       _memory_info(Ort::MemoryInfo::CreateCpu(OrtArenaAllocator, OrtMemTypeDefault))
 {
+    auto [resolved_model, resolved_metadata] = resolve_policy_source(_model_path, _model_metadata_path);
+    _model_path = std::move(resolved_model);
+    _model_metadata_path = std::move(resolved_metadata);
     init_onnxruntime();
 
     // Load the metadata file, which contains the policy info and observation/action configs.

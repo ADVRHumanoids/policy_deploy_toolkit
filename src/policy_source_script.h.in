@@ -1,0 +1,7 @@
+#pragma once
+
+// Embed the standard-library resolver so native deployments work without the
+// optional Python bindings or paths into the source/build tree.
+inline constexpr char policy_source_script[] = R"POLICY_SOURCE(
+@POLICY_SOURCE_SCRIPT@
+)POLICY_SOURCE";
